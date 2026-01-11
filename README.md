@@ -18,7 +18,7 @@ SSL 인증서의 만료일을 자동으로 체크하고 만료 임박 시 Matter
 
 ## 설정 방법
 
-### 1. 환경 변수 설정
+### 1. 환경 변수 설정 (Local Test)
 
 `.env` 파일을 생성하고 다음 내용을 추가합니다:
 
@@ -28,7 +28,7 @@ UPSTASH_REDIS_URL=https://your-redis.upstash.io
 UPSTASH_REDIS_TOKEN=your-redis-token
 ```
 
-### 2. Redis 데이터 설정
+### 2. Redis 데이터 설정 (Github Action)
 
 Redis에 체크할 인증서 목록을 저장해야 합니다.
 
@@ -65,22 +65,7 @@ Redis에 체크할 인증서 목록을 저장해야 합니다.
 
 #### Redis 데이터 설정 방법
 
-**방법 1: 헬퍼 스크립트 사용**
-
-`setup_redis_certificate_data.py` 파일을 수정하여 호스트 목록을 설정한 후 실행:
-
-```python
-hosts = [
-    {'hostname': 'example.com', 'port': 443, 'webhook_url': 'https://chat.example.com/hooks/xxx'},
-    {'hostname': 'api.example.com', 'port': 443, 'webhook_url': 'https://chat.example.com/hooks/yyy'},
-]
-```
-
-```bash
-python setup_redis_certificate_data.py
-```
-
-**방법 2: Upstash Console에서 직접 설정**
+**방법 1: Upstash Console에서 직접 설정**
 
 1. [Upstash Console](https://console.upstash.com/)에 로그인
 2. Redis 데이터베이스 선택
@@ -89,7 +74,7 @@ python setup_redis_certificate_data.py
    - Key: `certificate_checking`
    - Value: 위의 JSON 배열 복사하여 붙여넣기
 
-**방법 3: Redis CLI 사용**
+**방법 2: Redis CLI 사용**
 
 ```bash
 redis-cli -u redis://default:your-token@your-redis.upstash.io:6379
@@ -148,7 +133,6 @@ python certificate_check.py --mock-days=5
 ```
 .
 ├── certificate_check.py              # 메인 스크립트
-├── setup_redis_certificate_data.py   # Redis 데이터 설정 헬퍼
 ├── requirements.txt                  # Python 의존성
 ├── .env                              # 환경 변수 (gitignore)
 ├── .env.example                      # 환경 변수 템플릿
@@ -161,34 +145,6 @@ python certificate_check.py --mock-days=5
 
 - `python-dotenv`: 환경 변수 관리
 - `requests`: HTTP 요청 및 Redis REST API
-
-## Redis 데이터 구조
-
-### `certificate_checking` 키
-
-체크할 호스트 목록을 저장합니다.
-
-**예시:**
-
-```json
-[
-  {
-    "hostname": "example.com",
-    "port": 443,
-    "webhook_url": "https://mattermost.example.com/hooks/abc123"
-  },
-  {
-    "hostname": "shop.example.com",
-    "port": 443,
-    "webhook_url": "https://mattermost.example.com/hooks/def456"
-  },
-  {
-    "hostname": "secure.example.com",
-    "port": 8443,
-    "webhook_url": "mattermost.example.com/hooks/ghi789"
-  }
-]
-```
 
 ## Mattermost 알림 예시
 
