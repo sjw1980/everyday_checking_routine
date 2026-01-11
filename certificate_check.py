@@ -24,34 +24,9 @@ load_dotenv()
 class CertificateChecker:
     """SSL 인증서 만료일 체크 및 알림 관리"""
     
-    def __init__(self, notification_state_file: str = "notification_state.json"):
-        """
-        초기화
-        
-        Args:
-            notification_state_file: 알림 상태를 저장할 JSON 파일 경로
-        """
-        self.notification_state_file = notification_state_file
-        self.notification_state = self._load_notification_state()
-        
-    def _load_notification_state(self) -> Dict:
-        """알림 상태 로드"""
-        if os.path.exists(self.notification_state_file):
-            try:
-                with open(self.notification_state_file, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except Exception as e:
-                print(f"알림 상태 로드 실패: {e}")
-                return {}
-        return {}
-    
-    def _save_notification_state(self):
-        """알림 상태 저장"""
-        try:
-            with open(self.notification_state_file, 'w', encoding='utf-8') as f:
-                json.dump(self.notification_state, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"알림 상태 저장 실패: {e}")
+    def __init__(self):
+        """초기화"""
+        pass
     
     def get_ssl_expiry_date(self, hostname: str, port: int = 443) -> Optional[datetime.datetime]:
         """
@@ -97,66 +72,32 @@ class CertificateChecker:
             return delta.days
         return None
     
-    def should_notify(self, hostname: str, days_left: int) -> bool:
+    def should_notify(self, days_left: int) -> bool:
         """
-        알림을 보내야 하는지 판단
+        알림을 보내야 하는지 판단 (상태 저장 없이 일수만으로 판단)
         
         알림 규칙:
-        - 30일 남았을 때 1회
-        - 20일 남았을 때 1회
-        - 10일 이하부터는 매일
+        - 30일 남았을 때: 알림
+        - 20일 남았을 때: 알림
+        - 10일 이하: 알림
         
         Args:
-            hostname: 호스트명
             days_left: 남은 일수
             
         Returns:
             알림 전송 여부
         """
-        today = datetime.date.today().isoformat()
-        
-        # 호스트별 알림 상태 가져오기
-        if hostname not in self.notification_state:
-            self.notification_state[hostname] = {}
-        
-        host_state = self.notification_state[hostname]
-        
-        # 10일 이하: 매일 알림
-        if days_left <= 10:
-            last_notify_date = host_state.get('last_notify_date')
-            if last_notify_date != today:
-                host_state['last_notify_date'] = today
-                host_state['last_notify_days'] = days_left
-                self._save_notification_state()
-                return True
-            return False
-        
         # 30일 알림
-        if 30 <= days_left <= 31:
-            if not host_state.get('notified_30'):
-                host_state['notified_30'] = True
-                host_state['last_notify_date'] = today
-                host_state['last_notify_days'] = days_left
-                self._save_notification_state()
-                return True
-            return False
+        if days_left == 30:
+            return True
         
         # 20일 알림
-        if 20 <= days_left <= 21:
-            if not host_state.get('notified_20'):
-                host_state['notified_20'] = True
-                host_state['last_notify_date'] = today
-                host_state['last_notify_days'] = days_left
-                self._save_notification_state()
-                return True
-            return False
+        if days_left == 20:
+            return True
         
-        # 30일 이상이면 알림 플래그 초기화
-        if days_left > 31:
-            if host_state.get('notified_30') or host_state.get('notified_20'):
-                host_state['notified_30'] = False
-                host_state['notified_20'] = False
-                self._save_notification_state()
+        # 10일 이하: 알림
+        if days_left <= 10:
+            return True
         
         return False
     
@@ -239,7 +180,8 @@ class CertificateChecker:
         hostname: str,
         webhook_url: str,
         port: int = 443,
-        test_mode: bool = False
+        test_mode: bool = False,
+        mock_days_left: int = None
     ) -> Dict:
         """
         인증서 체크 및 필요 시 알림 전송
@@ -249,6 +191,7 @@ class CertificateChecker:
             webhook_url: Mattermost 웹훅 URL
             port: SSL 포트
             test_mode: 테스트 모드 (True면 조건 무시하고 무조건 알림)
+            mock_days_left: (테스트용) 남은 일수를 강제로 설정
             
         Returns:
             체크 결과 딕셔너리
@@ -264,22 +207,30 @@ class CertificateChecker:
                 'message': '인증서 확인 실패'
             }
         
-        # 남은 일수 계산
-        days_left = self.get_days_until_expiry(hostname, port)
-        print(f"만료일: {expiry_date.strftime('%Y-%m-%d %H:%M:%S')}")
-        print(f"남은 일수: {days_left}일")
+        # 남은 일수 계산 (mock 값이 있으면 우선 사용)
+        if mock_days_left is not None:
+            days_left = mock_days_left
+            print(f"만료일: {expiry_date.strftime('%Y-%m-%d %H:%M:%S')}")
+            print(f"남은 일수: {days_left}일 [Mock 데이터]")
+        else:
+            days_left = self.get_days_until_expiry(hostname, port)
+            print(f"만료일: {expiry_date.strftime('%Y-%m-%d %H:%M:%S')}")
+            print(f"남은 일수: {days_left}일")
         
         # 알림 전송 여부 판단
         if test_mode:
+            # 테스트 모드에서만 무조건 알림 전송
             print(f"→ [테스트 모드] 무조건 알림 전송...")
             self.send_mattermost_notification(webhook_url, hostname, days_left, expiry_date)
             notification_sent = True
-        elif self.should_notify(hostname, days_left):
-            print(f"→ 알림 조건 충족, Mattermost로 알림 전송...")
+        elif self.should_notify(days_left):
+            mode_info = f" [Mock: {mock_days_left}일]" if mock_days_left is not None else ""
+            print(f"→ 알림 조건 충족{mode_info}, Mattermost로 알림 전송...")
             self.send_mattermost_notification(webhook_url, hostname, days_left, expiry_date)
             notification_sent = True
         else:
-            print(f"→ 알림 조건 미충족, 알림 전송 안 함")
+            mode_info = f" [Mock: {mock_days_left}일]" if mock_days_left is not None else ""
+            print(f"→ 알림 조건 미충족{mode_info}, 알림 전송 안 함")
             notification_sent = False
         
         return {
@@ -293,7 +244,8 @@ class CertificateChecker:
     def check_multiple_certificates(
         self,
         hosts: List[Dict],
-        test_mode: bool = False
+        test_mode: bool = False,
+        mock_days_left: int = None
     ) -> List[Dict]:
         """
         여러 호스트의 인증서 일괄 체크
@@ -301,6 +253,7 @@ class CertificateChecker:
         Args:
             hosts: 호스트 정보 리스트 [{'hostname': 'example.com', 'port': 443, 'webhook_url': '...'}, ...]
             test_mode: 테스트 모드 (True면 조건 무시하고 무조건 알림)
+            mock_days_left: (테스트용) 남은 일수를 강제로 설정
             
         Returns:
             체크 결과 리스트
@@ -322,7 +275,7 @@ class CertificateChecker:
             if not webhook_url.startswith('http://') and not webhook_url.startswith('https://'):
                 webhook_url = f'https://{webhook_url}'
             
-            result = self.check_certificate(hostname, webhook_url, port, test_mode)
+            result = self.check_certificate(hostname, webhook_url, port, test_mode, mock_days_left)
             results.append(result)
         
         return results
@@ -468,12 +421,13 @@ def get_hosts_from_redis(redis_url: str, redis_token: str, key: str = "certifica
         return []
 
 
-def main(test_mode: bool = False):
+def main(test_mode: bool = False, mock_days_left: int = None):
     """
     메인 함수
     
     Args:
         test_mode: 테스트 모드 (True면 알림 조건 무시하고 무조건 전송)
+        mock_days_left: (테스트용) 남은 일수를 강제로 설정
     """
     # Redis에서 호스트 목록 가져오기
     redis_url = os.getenv('UPSTASH_REDIS_URL')
@@ -504,9 +458,12 @@ def main(test_mode: bool = False):
         print("⚠️  알림 조건과 관계없이 모든 호스트에 대해 알림을 전송합니다.")
     else:
         print("SSL 인증서 만료일 체크 시작")
+    
+    if mock_days_left is not None:
+        print(f"🧪 Mock 데이터 사용: 남은 일수를 {mock_days_left}일로 가정합니다.")
     print("=" * 60)
     
-    results = checker.check_multiple_certificates(hosts_to_check, test_mode)
+    results = checker.check_multiple_certificates(hosts_to_check, test_mode, mock_days_left)
     
     # 결과 요약
     print("\n" + "=" * 60)
@@ -522,6 +479,16 @@ def main(test_mode: bool = False):
 
 
 if __name__ == '__main__':
-    # 명령줄 인자로 --test 받으면 테스트 모드 활성화
+    # 명령줄 인자 파싱
     test_mode = '--test' in sys.argv or '-t' in sys.argv
-    main(test_mode)
+    
+    # --mock-days=19 형식으로 남은 일수 설정
+    mock_days_left = None
+    for arg in sys.argv[1:]:
+        if arg.startswith('--mock-days='):
+            try:
+                mock_days_left = int(arg.split('=')[1])
+            except ValueError:
+                print(f"경고: 잘못된 --mock-days 값: {arg}")
+    
+    main(test_mode, mock_days_left)
