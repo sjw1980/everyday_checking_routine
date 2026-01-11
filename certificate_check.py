@@ -12,6 +12,7 @@ import socket
 import datetime
 import json
 import os
+import sys
 import requests
 from dotenv import load_dotenv
 from typing import Dict, List, Optional
@@ -237,7 +238,8 @@ class CertificateChecker:
         self,
         hostname: str,
         webhook_url: str,
-        port: int = 443
+        port: int = 443,
+        test_mode: bool = False
     ) -> Dict:
         """
         인증서 체크 및 필요 시 알림 전송
@@ -246,6 +248,7 @@ class CertificateChecker:
             hostname: 확인할 호스트명
             webhook_url: Mattermost 웹훅 URL
             port: SSL 포트
+            test_mode: 테스트 모드 (True면 조건 무시하고 무조건 알림)
             
         Returns:
             체크 결과 딕셔너리
@@ -267,7 +270,11 @@ class CertificateChecker:
         print(f"남은 일수: {days_left}일")
         
         # 알림 전송 여부 판단
-        if self.should_notify(hostname, days_left):
+        if test_mode:
+            print(f"→ [테스트 모드] 무조건 알림 전송...")
+            self.send_mattermost_notification(webhook_url, hostname, days_left, expiry_date)
+            notification_sent = True
+        elif self.should_notify(hostname, days_left):
             print(f"→ 알림 조건 충족, Mattermost로 알림 전송...")
             self.send_mattermost_notification(webhook_url, hostname, days_left, expiry_date)
             notification_sent = True
@@ -285,13 +292,15 @@ class CertificateChecker:
     
     def check_multiple_certificates(
         self,
-        hosts: List[Dict]
+        hosts: List[Dict],
+        test_mode: bool = False
     ) -> List[Dict]:
         """
         여러 호스트의 인증서 일괄 체크
         
         Args:
             hosts: 호스트 정보 리스트 [{'hostname': 'example.com', 'port': 443, 'webhook_url': '...'}, ...]
+            test_mode: 테스트 모드 (True면 조건 무시하고 무조건 알림)
             
         Returns:
             체크 결과 리스트
@@ -313,7 +322,7 @@ class CertificateChecker:
             if not webhook_url.startswith('http://') and not webhook_url.startswith('https://'):
                 webhook_url = f'https://{webhook_url}'
             
-            result = self.check_certificate(hostname, webhook_url, port)
+            result = self.check_certificate(hostname, webhook_url, port, test_mode)
             results.append(result)
         
         return results
@@ -459,8 +468,13 @@ def get_hosts_from_redis(redis_url: str, redis_token: str, key: str = "certifica
         return []
 
 
-def main():
-    """메인 함수"""
+def main(test_mode: bool = False):
+    """
+    메인 함수
+    
+    Args:
+        test_mode: 테스트 모드 (True면 알림 조건 무시하고 무조건 전송)
+    """
     # Redis에서 호스트 목록 가져오기
     redis_url = os.getenv('UPSTASH_REDIS_URL')
     redis_token = os.getenv('UPSTASH_REDIS_TOKEN')
@@ -485,10 +499,14 @@ def main():
     
     # 인증서 일괄 체크
     print("\n" + "=" * 60)
-    print("SSL 인증서 만료일 체크 시작")
+    if test_mode:
+        print("SSL 인증서 만료일 체크 시작 [테스트 모드]")
+        print("⚠️  알림 조건과 관계없이 모든 호스트에 대해 알림을 전송합니다.")
+    else:
+        print("SSL 인증서 만료일 체크 시작")
     print("=" * 60)
     
-    results = checker.check_multiple_certificates(hosts_to_check)
+    results = checker.check_multiple_certificates(hosts_to_check, test_mode)
     
     # 결과 요약
     print("\n" + "=" * 60)
@@ -504,4 +522,6 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    # 명령줄 인자로 --test 받으면 테스트 모드 활성화
+    test_mode = '--test' in sys.argv or '-t' in sys.argv
+    main(test_mode)
