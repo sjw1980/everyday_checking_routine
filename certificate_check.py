@@ -217,6 +217,16 @@ class CertificateChecker:
             print(f"만료일: {expiry_date.strftime('%Y-%m-%d %H:%M:%S')}")
             print(f"남은 일수: {days_left}일")
         
+        if not webhook_url:
+            print("→ webhook_url이 없어 알림 전송을 건너뜁니다.")
+            return {
+                'hostname': hostname,
+                'status': 'success',
+                'expiry_date': expiry_date.isoformat(),
+                'days_left': days_left,
+                'notification_sent': False
+            }
+
         # 알림 전송 여부 판단
         if test_mode:
             # 테스트 모드에서만 무조건 알림 전송
@@ -421,6 +431,33 @@ def get_hosts_from_redis(redis_url: str, redis_token: str, key: str = "certifica
         return []
 
 
+def test_single_certificate(
+    hostname: str,
+    webhook_url: str,
+    port: int = 443,
+    test_mode: bool = False,
+    mock_days_left: int = None
+) -> Dict:
+    """
+    Redis 없이 단일 호스트의 인증서를 테스트용으로 체크
+
+    Args:
+        hostname: 확인할 호스트명
+        webhook_url: Mattermost 웹훅 URL
+        port: SSL 포트 (기본값: 443)
+        test_mode: 테스트 모드 (True면 알림 조건 무시하고 무조건 전송)
+        mock_days_left: (테스트용) 남은 일수를 강제로 설정
+
+    Returns:
+        체크 결과 딕셔너리
+    """
+    if webhook_url and not webhook_url.startswith('http://') and not webhook_url.startswith('https://'):
+        webhook_url = f'https://{webhook_url}'
+
+    checker = CertificateChecker()
+    return checker.check_certificate(hostname, webhook_url, port, test_mode, mock_days_left)
+
+
 def main(test_mode: bool = False, mock_days_left: int = None):
     """
     메인 함수
@@ -492,3 +529,12 @@ if __name__ == '__main__':
                 print(f"경고: 잘못된 --mock-days 값: {arg}")
     
     main(test_mode, mock_days_left)
+
+    # result = test_single_certificate(
+    #     hostname="yyo.co.kr",
+    #     port=443,
+    #     webhook_url="",
+    #     test_mode=True,          # 알림 조건 무시하고 전송
+    #     mock_days_left=15        # 테스트용 남은 일수
+    # )
+    # print(result)
